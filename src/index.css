@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: #F8F9FA;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F2F4F7;
+  --color-ink: #202A36;
+  --color-ink-secondary: #5B6472;
+  --color-ink-muted: #737B87;
+  --color-line: #E7E9ED;
+  --color-line-strong: #D4D8DF;
+  --color-accent: #334E70;
+  --color-accent-hover: #283F5B;
+  --color-accent-soft: #EEF2F7;
+  --color-teal: #4B8B83;
+  --color-teal-soft: #EEF5F4;
+  --color-success: #2E6F52;
+  --color-success-soft: #EEF6F2;
+  --color-warning: #8F5B14;
+  --color-warning-soft: #FBF5E9;
+  --color-danger: #993838;
+  --color-danger-soft: #FAF0F0;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+
+  button, a, select, input, textarea {
+    outline-color: var(--color-accent);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

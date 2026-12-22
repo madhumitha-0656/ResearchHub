@@ -1,0 +1,6 @@
+{
+  "name": "ResearchHub – Research Management Portal",
+  "description": "Centralized academic research management platform for researchers to manage projects, collaborations, papers, datasets, submissions, reviewer feedback, mentor communication, and research analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
