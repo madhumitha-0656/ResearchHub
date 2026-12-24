@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   FolderKanban,
@@ -22,17 +22,26 @@ import {
   BookOpen,
   ChevronRight,
   Compass,
+  Library,
+  MessageSquare,
+  ClipboardCheck,
+  Shield,
+  Search,
 } from 'lucide-react';
 import type { NavRoute, ResearcherProfile } from '../../types/research.ts';
+import { apiRequest } from '../../lib/api.ts';
 import { Avatar } from '../ui/Primitives.tsx';
+
+interface NavItem {
+  id: NavRoute;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  roles?: string[];
+}
 
 interface NavGroup {
   label: string;
-  items: Array<{
-    id: NavRoute;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }>;
+  items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
@@ -49,6 +58,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'projects', label: 'My Research Projects', icon: FolderKanban },
       { id: 'create-project', label: 'Create New Research', icon: FilePlus2 },
       { id: 'collaborations', label: 'Collaborations', icon: Users },
+      { id: 'inquiries', label: 'Inquiries', icon: MessageSquare },
     ],
   },
   {
@@ -58,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'publications', label: 'Publications', icon: BookOpenCheck },
       { id: 'datasets', label: 'Datasets', icon: Database },
       { id: 'discovery', label: 'Dataset Discovery', icon: Compass },
+      { id: 'library', label: 'Research Library', icon: Library },
       { id: 'submissions', label: 'Submissions', icon: Send },
     ],
   },
@@ -65,8 +76,10 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Review & Guidance',
     items: [
       { id: 'feedback', label: 'Reviewer Feedback', icon: MessageSquareText },
+      { id: 'reviewer', label: 'Reviewer Workspace', icon: ClipboardCheck, roles: ['REVIEWER', 'ADMIN'] },
       { id: 'mentors', label: 'Mentor Communication', icon: GraduationCap },
       { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'admin', label: 'Admin Console', icon: Shield, roles: ['ADMIN'] },
     ],
   },
   {
@@ -84,21 +97,34 @@ const ROUTE_LABELS: Record<NavRoute, string> = {
   projects: 'My Research Projects',
   'create-project': 'Create New Research',
   collaborations: 'Collaborations',
+  inquiries: 'Inquiries',
   papers: 'Research Papers',
   publications: 'Publications',
   datasets: 'Datasets',
   discovery: 'Dataset Discovery',
+  library: 'Research Library',
   submissions: 'Submissions',
   feedback: 'Reviewer Feedback',
+  reviewer: 'Reviewer Workspace',
   mentors: 'Mentor Communication',
+  admin: 'Admin Console',
   notifications: 'Notifications',
   profile: 'Researcher Profile',
   settings: 'Settings',
 };
 
+interface SearchResults {
+  projects: Array<{ id: number; title: string; domain: string; status: string }>;
+  papers: Array<{ id: number; title: string; domain: string; status: string }>;
+  datasets: Array<{ id: number; title: string; category: string; accessLevel: string }>;
+  savedLibrary: Array<{ id: number; title: string; sourceLabel: string; doi: string }>;
+  researchers: Array<{ userId: number; fullName: string; institution: string; domain: string }>;
+}
+
 export function AppShell({
   activeRoute,
   onNavigate,
+  onOpenItem,
   profile,
   unreadCount,
   onLogout,
@@ -106,6 +132,7 @@ export function AppShell({
 }: {
   activeRoute: NavRoute;
   onNavigate: (route: NavRoute) => void;
+  onOpenItem?: (route: NavRoute, targetId?: number | null) => void;
   profile: ResearcherProfile | null;
   unreadCount: number;
   onLogout: () => void;
@@ -113,6 +140,58 @@ export function AppShell({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const userRole = (profile?.role || 'RESEARCHER').toUpperCase();
+
+  const visibleGroups = useMemo(
+    () =>
+      NAV_GROUPS.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => !item.roles || item.roles.includes(userRole)),
+      })).filter((group) => group.items.length > 0),
+    [userRole]
+  );
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void apiRequest<SearchResults>(`/api/search?q=${encodeURIComponent(q)}`)
+        .then((res) => {
+          setSearchResults(res);
+          setSearchOpen(true);
+        })
+        .catch(() => setSearchResults(null));
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const openSearchHit = (route: NavRoute, id?: number | null) => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    if (onOpenItem) {
+      onOpenItem(route, id ?? null);
+    } else {
+      onNavigate(route);
+    }
+  };
 
   const handleSelect = (route: NavRoute) => {
     onNavigate(route);
@@ -121,6 +200,14 @@ export function AppShell({
 
   const displayName = profile?.fullName || 'Researcher';
   const displaySub = profile?.designation || 'Academic Researcher';
+
+  const hasAnySearchHit =
+    searchResults &&
+    (searchResults.projects.length > 0 ||
+      searchResults.papers.length > 0 ||
+      searchResults.datasets.length > 0 ||
+      searchResults.savedLibrary.length > 0 ||
+      searchResults.researchers.length > 0);
 
   const sidebarContent = (isMobile: boolean) => (
     <div className="flex flex-col h-full bg-white">
@@ -155,7 +242,7 @@ export function AppShell({
 
       {/* Navigation Links */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Main navigation">
-        {NAV_GROUPS.map((group) => (
+        {visibleGroups.map((group) => (
           <div key={group.label}>
             {!collapsed || isMobile ? (
               <p className="px-2.5 mb-1.5 text-[11px] font-medium text-[#737B87]">
@@ -302,6 +389,110 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            {/* Global Search */}
+            <div ref={searchBoxRef} className="relative hidden sm:block w-56 lg:w-72">
+              <Search className="w-3.5 h-3.5 text-[#737B87] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onFocus={() => searchResults && setSearchOpen(true)}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search workspace…"
+                aria-label="Global workspace search"
+                className="w-full pl-8 pr-3 py-1.5 text-[12.5px] bg-[#F8F9FA] border border-[#E7E9ED] rounded-md text-[#202A36] placeholder:text-[#8E96A2] focus:bg-white focus:border-[#334E70] focus:outline-none"
+              />
+              {searchOpen && searchResults ? (
+                <div className="absolute right-0 mt-1.5 w-80 max-w-[90vw] max-h-96 overflow-y-auto bg-white border border-[#E7E9ED] rounded-md shadow-lg p-2 z-50 text-[12.5px]">
+                  {!hasAnySearchHit ? (
+                    <p className="px-3 py-4 text-center text-[#737B87]">No matches found.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {searchResults.projects.length > 0 ? (
+                        <div>
+                          <p className="px-2 py-1 text-[11px] font-semibold text-[#737B87]">Projects</p>
+                          {searchResults.projects.map((p) => (
+                            <button
+                              key={`p-${p.id}`}
+                              type="button"
+                              onClick={() => openSearchHit('projects', p.id)}
+                              className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#F4F6F8] cursor-pointer"
+                            >
+                              <p className="font-medium text-[#202A36] truncate">{p.title}</p>
+                              <p className="text-[11px] text-[#737B87]">{p.domain} · {p.status}</p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {searchResults.papers.length > 0 ? (
+                        <div>
+                          <p className="px-2 py-1 text-[11px] font-semibold text-[#737B87]">Papers</p>
+                          {searchResults.papers.map((p) => (
+                            <button
+                              key={`pa-${p.id}`}
+                              type="button"
+                              onClick={() => openSearchHit('papers', p.id)}
+                              className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#F4F6F8] cursor-pointer"
+                            >
+                              <p className="font-medium text-[#202A36] truncate">{p.title}</p>
+                              <p className="text-[11px] text-[#737B87]">{p.domain} · {p.status}</p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {searchResults.datasets.length > 0 ? (
+                        <div>
+                          <p className="px-2 py-1 text-[11px] font-semibold text-[#737B87]">Datasets</p>
+                          {searchResults.datasets.map((d) => (
+                            <button
+                              key={`d-${d.id}`}
+                              type="button"
+                              onClick={() => openSearchHit('datasets', d.id)}
+                              className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#F4F6F8] cursor-pointer"
+                            >
+                              <p className="font-medium text-[#202A36] truncate">{d.title}</p>
+                              <p className="text-[11px] text-[#737B87]">{d.category}</p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {searchResults.savedLibrary.length > 0 ? (
+                        <div>
+                          <p className="px-2 py-1 text-[11px] font-semibold text-[#737B87]">Saved Library</p>
+                          {searchResults.savedLibrary.map((s) => (
+                            <button
+                              key={`s-${s.id}`}
+                              type="button"
+                              onClick={() => openSearchHit('library')}
+                              className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#F4F6F8] cursor-pointer"
+                            >
+                              <p className="font-medium text-[#202A36] truncate">{s.title}</p>
+                              <p className="text-[11px] text-[#737B87]">{s.sourceLabel}</p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {searchResults.researchers.length > 0 ? (
+                        <div>
+                          <p className="px-2 py-1 text-[11px] font-semibold text-[#737B87]">Researchers</p>
+                          {searchResults.researchers.map((r) => (
+                            <button
+                              key={`r-${r.userId}`}
+                              type="button"
+                              onClick={() => openSearchHit('collaborations')}
+                              className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[#F4F6F8] cursor-pointer"
+                            >
+                              <p className="font-medium text-[#202A36] truncate">{r.fullName}</p>
+                              <p className="text-[11px] text-[#737B87]">{r.institution || r.domain}</p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
             <button
               type="button"
               onClick={() => onNavigate('notifications')}

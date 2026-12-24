@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, AlertCircle, CheckCircle2, Compass, Users, Mail } from 'lucide-react';
+import { BookOpen, AlertCircle, CheckCircle2, Compass, Users, Mail, Library } from 'lucide-react';
 import {
   registerWithEmail,
   sendResetEmail,
@@ -14,10 +14,12 @@ const HERO_IMAGE = '/src/assets/images/campus_library_editorial_1797946067242.jp
 export function AuthScreen({
   invitePreview,
   onOpenPublicDiscovery,
+  onOpenPublicLibrary,
   onOpenPublicResearchers,
 }: {
   invitePreview?: InvitationPreview | null;
   onOpenPublicDiscovery?: () => void;
+  onOpenPublicLibrary?: () => void;
   onOpenPublicResearchers?: () => void;
 }) {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>(invitePreview ? 'register' : 'login');
@@ -323,11 +325,21 @@ export function AuthScreen({
               </button>
             )}
           </div>
-          {onOpenPublicDiscovery || onOpenPublicResearchers ? (
+          {onOpenPublicDiscovery || onOpenPublicLibrary || onOpenPublicResearchers ? (
             <div className="mt-6 pt-5 border-t border-[#E7E9ED] text-center space-y-2.5">
               <p className="text-[12px] text-[#737B87]">
                 Publicly discoverable without signing in
               </p>
+              {onOpenPublicLibrary ? (
+                <button
+                  type="button"
+                  onClick={onOpenPublicLibrary}
+                  className={`${secondaryBtnClass} w-full`}
+                >
+                  <Library className="w-4 h-4 text-[#334E70]" />
+                  <span>Explore External Research Library</span>
+                </button>
+              ) : null}
               {onOpenPublicDiscovery ? (
                 <button
                   type="button"

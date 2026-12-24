@@ -35,6 +35,10 @@ import { PapersView } from './components/views/PapersView.tsx';
 import { SubmissionsView } from './components/views/SubmissionsView.tsx';
 import { DatasetsView } from './components/views/DatasetsView.tsx';
 import { DatasetDiscoveryView } from './components/views/DatasetDiscoveryView.tsx';
+import { ResearchLibraryView } from './components/views/ResearchLibraryView.tsx';
+import { InquiriesView } from './components/views/InquiriesView.tsx';
+import { ReviewerWorkspaceView } from './components/views/ReviewerWorkspaceView.tsx';
+import { AdminDashboardView } from './components/views/AdminDashboardView.tsx';
 import { PublicResearchersView } from './components/views/PublicResearchersView.tsx';
 import { PublicationsView } from './components/views/PublicationsView.tsx';
 import { FeedbackView } from './components/views/FeedbackView.tsx';
@@ -64,6 +68,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [showPublicDiscovery, setShowPublicDiscovery] = useState(false);
+  const [showPublicLibrary, setShowPublicLibrary] = useState(false);
   const [showPublicResearchers, setShowPublicResearchers] = useState(false);
   const [invitePreview, setInvitePreview] = useState<InvitationPreview | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -119,7 +124,7 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const token = params.get('invite')?.trim();
-    if (!token) return;
+    if (!token || (invitePreview && invitePreview.token === token)) return;
     let cancelled = false;
     void fetch(`/api/public/invitations/${encodeURIComponent(token)}`)
       .then((res) => (res.ok ? (res.json() as Promise<InvitationPreview>) : null))
@@ -127,12 +132,12 @@ export default function App() {
         if (!cancelled && preview) setInvitePreview(preview);
       })
       .catch(() => {
-        // Invalid or unreachable token — ignore silently
+        // Invalid or temporarily unreachable token — will retry on auth transition
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authUser, invitePreview]);
 
   const clearInviteUrl = () => {
     setInvitePreview(null);
@@ -301,6 +306,14 @@ export default function App() {
         />
       );
     }
+    if (showPublicLibrary) {
+      return (
+        <ResearchLibraryView
+          publicMode
+          onExitPublicMode={() => setShowPublicLibrary(false)}
+        />
+      );
+    }
     if (showPublicResearchers) {
       return (
         <PublicResearchersView
@@ -312,6 +325,7 @@ export default function App() {
       <AuthScreen
         invitePreview={invitePreview}
         onOpenPublicDiscovery={() => setShowPublicDiscovery(true)}
+        onOpenPublicLibrary={() => setShowPublicLibrary(true)}
         onOpenPublicResearchers={() => setShowPublicResearchers(true)}
       />
     );
@@ -323,6 +337,7 @@ export default function App() {
     <AppShell
       activeRoute={activeRoute}
       onNavigate={handleNavigate}
+      onOpenItem={openModuleItem}
       profile={profile}
       unreadCount={unreadCount}
       onLogout={() => void handleLogout()}
@@ -500,6 +515,14 @@ export default function App() {
         />
       ) : null}
 
+      {activeRoute === 'library' ? (
+        <ResearchLibraryView notify={notify} />
+      ) : null}
+
+      {activeRoute === 'inquiries' ? (
+        <InquiriesView notify={notify} onRefreshShell={refreshAll} />
+      ) : null}
+
       {activeRoute === 'submissions' ? (
         <SubmissionsView
           submissions={submissions}
@@ -525,13 +548,22 @@ export default function App() {
         />
       ) : null}
 
+      {activeRoute === 'reviewer' ? (
+        <ReviewerWorkspaceView notify={notify} onRefreshShell={refreshAll} />
+      ) : null}
+
       {activeRoute === 'mentors' ? (
         <MentorsView
           mentors={mentors}
           messages={messages}
+          projects={projects}
           onRefresh={refreshAll}
           notify={notify}
         />
+      ) : null}
+
+      {activeRoute === 'admin' ? (
+        <AdminDashboardView notify={notify} />
       ) : null}
 
       {activeRoute === 'notifications' ? (

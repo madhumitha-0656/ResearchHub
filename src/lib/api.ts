@@ -1,4 +1,4 @@
-import { auth, authFetch } from './firebase.ts';
+import { API_BASE_URL, auth, authFetch } from './firebase.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -33,7 +33,8 @@ export async function downloadProtectedFile(path: string, fallbackName: string):
   const user = auth.currentUser;
   if (!user) throw new Error('You must be signed in to download files.');
   const token = await user.getIdToken();
-  const res = await fetch(path, {
+  const target = API_BASE_URL && path.startsWith('/') ? `${API_BASE_URL}${path}` : path;
+  const res = await fetch(target, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {

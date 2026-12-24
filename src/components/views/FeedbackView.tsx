@@ -32,8 +32,10 @@ export function FeedbackView({
   notify: (type: 'success' | 'error', message: string) => void;
 }) {
   const [draftResponses, setDraftResponses] = useState<Record<number, string>>({});
+  const [sectionDrafts, setSectionDrafts] = useState<Record<string, string>>({});
   const [editingIds, setEditingIds] = useState<Record<number, boolean>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
+  const [savingSectionKey, setSavingSectionKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (focusSubmissionId) {
@@ -65,6 +67,29 @@ export function FeedbackView({
       notify('error', err instanceof Error ? err.message : 'Unable to save response.');
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleSectionResponse = async (feedbackId: number, index: number) => {
+    const key = `${feedbackId}:${index}`;
+    const text = (sectionDrafts[key] ?? '').trim();
+    if (text.length < 2) {
+      notify('error', 'Please enter a response to this section comment.');
+      return;
+    }
+    setSavingSectionKey(key);
+    try {
+      await apiRequest(`/api/feedback/${feedbackId}/section-response`, {
+        method: 'POST',
+        body: JSON.stringify({ index, response: text }),
+      });
+      setSectionDrafts((prev) => ({ ...prev, [key]: '' }));
+      await onRefresh();
+      notify('success', 'Section comment response saved.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Unable to save section response.');
+    } finally {
+      setSavingSectionKey(null);
     }
   };
 
@@ -135,6 +160,12 @@ export function FeedbackView({
                     <p className="text-[12.5px] text-[#5B6472] mt-0.5">
                       Reviewer: <span className="font-medium text-[#202A36]">{item.reviewerName}</span>
                       {item.reviewerAffiliation ? ` · ${item.reviewerAffiliation}` : ''}
+                      {item.recommendation ? (
+                        <>
+                          {' · '}Recommendation:{' '}
+                          <span className="font-medium text-[#334E70]">{item.recommendation}</span>
+                        </>
+                      ) : null}
                     </p>
                   </div>
 
@@ -154,12 +185,61 @@ export function FeedbackView({
                     <p className="text-[13.5px] text-[#5B6472] leading-relaxed">{item.comments}</p>
                   </div>
 
+                  {item.suggestions ? (
+                    <div className="p-4 bg-[#EEF2F7] border border-[#D4D8DF] rounded-md">
+                      <h3 className="text-[12.5px] font-semibold text-[#202A36] mb-1.5">Suggestions</h3>
+                      <p className="text-[13px] text-[#202A36] whitespace-pre-line leading-relaxed">
+                        {item.suggestions}
+                      </p>
+                    </div>
+                  ) : null}
+
                   {item.requestedChanges ? (
                     <div className="p-4 bg-[#F8F9FA] border border-[#E7E9ED] rounded-md">
                       <h3 className="text-[12.5px] font-semibold text-[#202A36] mb-1.5">Requested Changes</h3>
                       <p className="text-[13px] text-[#202A36] whitespace-pre-line leading-relaxed">
                         {item.requestedChanges}
                       </p>
+                    </div>
+                  ) : null}
+
+                  {item.sectionComments && item.sectionComments.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <h3 className="text-[12.5px] font-semibold text-[#202A36]">Section-Specific Comments</h3>
+                      {item.sectionComments.map((sc, idx) => {
+                        const key = `${item.id}:${idx}`;
+                        return (
+                          <div key={idx} className="p-4 bg-[#FAFBFD] border border-[#E7E9ED] rounded-md space-y-2 text-[13px]">
+                            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                              <span className="font-semibold text-[#202A36]">{sc.section}</span>
+                              <span className="text-[#737B87]">({sc.type})</span>
+                            </div>
+                            <p className="text-[#5B6472] leading-relaxed">{sc.comment}</p>
+                            {sc.response ? (
+                              <p className="text-[#2E6F52] bg-[#EEF6F2] border border-[#C6DFD2] rounded px-3 py-2 text-[12.5px]">
+                                Author response ({sc.respondedAt || 'recorded'}): {sc.response}
+                              </p>
+                            ) : !item.isResolved ? (
+                              <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                                <input
+                                  value={sectionDrafts[key] ?? ''}
+                                  onChange={(e) => setSectionDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                                  placeholder="Respond to this section comment..."
+                                  className={inputClass}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingSectionKey === key}
+                                  onClick={() => void handleSectionResponse(item.id, idx)}
+                                  className={secondaryBtnClass}
+                                >
+                                  {savingSectionKey === key ? 'Saving…' : 'Respond'}
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : null}
 

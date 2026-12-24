@@ -234,6 +234,7 @@ export const reviewerAssignments = pgTable('reviewer_assignments', {
   submissionId: integer('submission_id')
     .references(() => researchSubmissions.id, { onDelete: 'cascade' })
     .notNull(),
+  reviewerUserId: integer('reviewer_user_id').references(() => users.id, { onDelete: 'set null' }),
   reviewerName: text('reviewer_name').notNull(),
   reviewerAffiliation: text('reviewer_affiliation').notNull().default(''),
   assignedDate: text('assigned_date').notNull(),
@@ -251,12 +252,17 @@ export const reviewerFeedback = pgTable('reviewer_feedback', {
   paperId: integer('paper_id')
     .references(() => researchPapers.id, { onDelete: 'cascade' })
     .notNull(),
+  reviewerUserId: integer('reviewer_user_id').references(() => users.id, { onDelete: 'set null' }),
   reviewerName: text('reviewer_name').notNull(),
   reviewerAffiliation: text('reviewer_affiliation').notNull().default(''),
   feedbackDate: text('feedback_date').notNull(),
   reviewStatus: text('review_status').notNull().default('Revision Required'),
   comments: text('comments').notNull(),
   requestedChanges: text('requested_changes').notNull().default(''),
+  suggestions: text('suggestions').notNull().default(''),
+  sectionCommentsJson: text('section_comments_json').notNull().default('[]'),
+  recommendation: text('recommendation').notNull().default(''),
+  confidentialAdminRemarks: text('confidential_admin_remarks').notNull().default(''),
   revisionDeadline: text('revision_deadline').notNull().default(''),
   researcherResponse: text('researcher_response').notNull().default(''),
   respondedAt: text('responded_at').notNull().default(''),
@@ -404,3 +410,197 @@ export const activityLog = pgTable('activity_log', {
   isSample: boolean('is_sample').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// ==================== PHASE 2: MENTOR VERIFICATION & ASSIGNMENTS ====================
+
+export const mentorApplications = pgTable('mentor_applications', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  fullName: text('full_name').notNull(),
+  institution: text('institution').notNull(),
+  department: text('department').notNull().default(''),
+  designation: text('designation').notNull(),
+  academicQualifications: text('academic_qualifications').notNull(),
+  researchDomains: text('research_domains').notNull(),
+  professionalEmail: text('professional_email').notNull(),
+  orcidId: text('orcid_id').notNull().default(''),
+  biography: text('biography').notNull().default(''),
+  officeHours: text('office_hours').notNull().default(''),
+  verificationStatus: text('verification_status').notNull().default('Not Submitted'),
+  submittedAt: timestamp('submitted_at'),
+  reviewedAt: timestamp('reviewed_at'),
+  reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const mentorApplicationDocuments = pgTable('mentor_application_documents', {
+  id: serial('id').primaryKey(),
+  applicationId: integer('application_id')
+    .references(() => mentorApplications.id, { onDelete: 'cascade' })
+    .notNull(),
+  fileName: text('file_name').notNull(),
+  fileMimeType: text('file_mime_type').notNull().default('application/pdf'),
+  fileSizeBytes: integer('file_size_bytes').notNull().default(0),
+  fileContentBase64: text('file_content_base64').notNull().default(''),
+  uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+});
+
+export const mentorVerificationHistory = pgTable('mentor_verification_history', {
+  id: serial('id').primaryKey(),
+  applicationId: integer('application_id')
+    .references(() => mentorApplications.id, { onDelete: 'cascade' })
+    .notNull(),
+  actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  actorName: text('actor_name').notNull().default(''),
+  fromStatus: text('from_status').notNull().default(''),
+  toStatus: text('to_status').notNull(),
+  publicRemarks: text('public_remarks').notNull().default(''),
+  privateAdminRemarks: text('private_admin_remarks').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const mentorAssignments = pgTable('mentor_assignments', {
+  id: serial('id').primaryKey(),
+  researcherUserId: integer('researcher_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  mentorUserId: integer('mentor_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  projectId: integer('project_id').references(() => researchProjects.id, { onDelete: 'set null' }),
+  status: text('status').notNull().default('Requested'),
+  requestMessage: text('request_message').notNull().default(''),
+  adminNotes: text('admin_notes').notNull().default(''),
+  assignedByUserId: integer('assigned_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const mentorThreadMessages = pgTable('mentor_thread_messages', {
+  id: serial('id').primaryKey(),
+  assignmentId: integer('assignment_id')
+    .references(() => mentorAssignments.id, { onDelete: 'cascade' })
+    .notNull(),
+  projectId: integer('project_id').references(() => researchProjects.id, { onDelete: 'set null' }),
+  senderUserId: integer('sender_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  senderRole: text('sender_role').notNull().default('researcher'),
+  messageType: text('message_type').notNull().default('message'),
+  body: text('body').notNull(),
+  isAddressed: boolean('is_addressed').notNull().default(false),
+  addressedAt: text('addressed_at').notNull().default(''),
+  researcherResponse: text('researcher_response').notNull().default(''),
+  meetingDate: text('meeting_date').notNull().default(''),
+  meetingTopic: text('meeting_topic').notNull().default(''),
+  meetingStatus: text('meeting_status').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ==================== PHASE 3: EXTERNAL RESEARCH LIBRARY ====================
+
+export const savedExternalPapers = pgTable('saved_external_papers', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  externalId: text('external_id').notNull(),
+  source: text('source').notNull(),
+  sourceLabel: text('source_label').notNull(),
+  title: text('title').notNull(),
+  authorsText: text('authors_text').notNull().default(''),
+  abstract: text('abstract').notNull().default(''),
+  publicationDate: text('publication_date').notNull().default(''),
+  year: integer('year'),
+  venue: text('venue').notNull().default(''),
+  doi: text('doi').notNull().default(''),
+  workType: text('work_type').notNull().default('other'),
+  isOpenAccess: boolean('is_open_access').notNull().default(false),
+  accessLabel: text('access_label').notNull().default('Unknown'),
+  sourceUrl: text('source_url').notNull().default(''),
+  fullTextUrl: text('full_text_url').notNull().default(''),
+  domain: text('domain').notNull().default(''),
+  keywordsText: text('keywords_text').notNull().default(''),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ==================== PHASE 4: RESEARCHER INQUIRIES, BLOCKING & REPORTS ====================
+
+export const researcherInquiries = pgTable('researcher_inquiries', {
+  id: serial('id').primaryKey(),
+  senderUserId: integer('sender_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  recipientUserId: integer('recipient_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  inquiryType: text('inquiry_type').notNull().default('Research Question'),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  contextSource: text('context_source').notNull().default(''),
+  contextUrl: text('context_url').notNull().default(''),
+  status: text('status').notNull().default('Pending'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const researcherInquiryMessages = pgTable('researcher_inquiry_messages', {
+  id: serial('id').primaryKey(),
+  inquiryId: integer('inquiry_id')
+    .references(() => researcherInquiries.id, { onDelete: 'cascade' })
+    .notNull(),
+  senderUserId: integer('sender_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  body: text('body').notNull(),
+  isRead: boolean('is_read').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const userBlocks = pgTable('user_blocks', {
+  id: serial('id').primaryKey(),
+  blockerUserId: integer('blocker_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  blockedUserId: integer('blocked_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const moderationReports = pgTable('moderation_reports', {
+  id: serial('id').primaryKey(),
+  reporterUserId: integer('reporter_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  reportedUserId: integer('reported_user_id').references(() => users.id, { onDelete: 'set null' }),
+  targetType: text('target_type').notNull().default('inquiry'),
+  targetId: integer('target_id'),
+  reason: text('reason').notNull(),
+  details: text('details').notNull().default(''),
+  status: text('status').notNull().default('Open'),
+  adminRemarks: text('admin_remarks').notNull().default(''),
+  reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ==================== PHASE 6: ADMIN AUDIT LOG ====================
+
+export const adminAuditLog = pgTable('admin_audit_log', {
+  id: serial('id').primaryKey(),
+  adminUserId: integer('admin_user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  action: text('action').notNull(),
+  targetType: text('target_type').notNull(),
+  targetId: integer('target_id'),
+  summary: text('summary').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+

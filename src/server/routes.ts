@@ -39,6 +39,7 @@ import {
   sanitizeDownloadFilename,
 } from './helpers.ts';
 import { searchExternalDatasets } from './discovery.ts';
+import phase26Router, { publicLibraryRouter } from './phase2-6-routes.ts';
 
 const ALLOWED_PAPER_EXT = new Set(['.pdf']);
 const ALLOWED_DATASET_EXT = new Set(['.csv', '.json', '.tsv', '.txt', '.xlsx', '.zip', '.pdf']);
@@ -98,6 +99,9 @@ router.get('/discovery/datasets', async (req, res) => {
   }
 });
 
+// Public read-only External Research Library (OpenAlex, Crossref, OpenAIRE, Europe PMC, arXiv, Zenodo)
+router.use(publicLibraryRouter);
+
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
   if (!local || !domain) return '';
@@ -105,13 +109,81 @@ function maskEmail(email: string): string {
   return `${prefix}***@${domain}`;
 }
 
-function buildInviteUrl(req: { protocol?: string; get: (h: string) => string | undefined }, token: string): string {
-  const envUrl = process.env['APP_URL']?.trim();
-  const base =
-    envUrl && /^https?:\/\//.test(envUrl)
-      ? envUrl.replace(/\/+$/, '')
-      : `${req.protocol || 'https'}://${req.get('host') || 'localhost:3000'}`;
-  return `${base}/?invite=${encodeURIComponent(token)}`;
+function normalizeOrigin(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isDevPreviewHost(origin: string): boolean {
+  try {
+    return /^ais-dev-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app$/i.test(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function getRequestOrigin(req: { protocol?: string; get: (h: string) => string | undefined }): string | null {
+  const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0]?.trim();
+  if (!rawHost || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost)) return null;
+  const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0]?.trim().toLowerCase();
+  const proto = rawProto === 'http' ? 'http' : 'https';
+  return normalizeOrigin(`${proto}://${rawHost}`);
+}
+
+function resolvePublicInviteOrigin(req: { protocol?: string; get: (h: string) => string | undefined }): {
+  origin: string;
+  warning: string | null;
+} {
+  const publicEnv = normalizeOrigin(process.env['PUBLIC_APP_URL']);
+  if (publicEnv) {
+    return {
+      origin: publicEnv,
+      warning: isDevPreviewHost(publicEnv)
+        ? 'PUBLIC_APP_URL points to an owner-only development preview domain. Set it to your shared or published URL before inviting teammates.'
+        : null,
+    };
+  }
+
+  const reqOrigin = getRequestOrigin(req);
+  if (reqOrigin && !isDevPreviewHost(reqOrigin)) {
+    return { origin: reqOrigin, warning: null };
+  }
+
+  const appEnv = normalizeOrigin(process.env['APP_URL']);
+  if (appEnv && !isDevPreviewHost(appEnv)) {
+    return { origin: appEnv, warning: null };
+  }
+
+  const devOrigin = reqOrigin || appEnv;
+  if (devOrigin && isDevPreviewHost(devOrigin)) {
+    const parsed = new URL(devOrigin);
+    const sharedOrigin = `${parsed.protocol}//${parsed.hostname.replace(/^ais-dev-/i, 'ais-pre-')}`;
+    return {
+      origin: sharedOrigin,
+      warning:
+        'Using the shared preview URL because this session is on an owner-only dev URL and PUBLIC_APP_URL is not set. Confirm the app is shared/published and set PUBLIC_APP_URL for a custom deployment.',
+    };
+  }
+
+  return { origin: 'http://localhost:3000', warning: null };
+}
+
+function buildInviteUrl(
+  req: { protocol?: string; get: (h: string) => string | undefined },
+  token: string
+): { inviteUrl: string; inviteUrlWarning: string | null } {
+  const { origin, warning } = resolvePublicInviteOrigin(req);
+  return {
+    inviteUrl: `${origin}/?invite=${encodeURIComponent(token)}`,
+    inviteUrlWarning: warning,
+  };
 }
 
 async function queryRegisteredDirectory(params: {
@@ -1827,6 +1899,10 @@ router.get('/collaborations', async (req: AuthRequest, res) => {
         const senderProf = profMap.get(senderId);
         const recipientAllowsEmail = inv.recipientUserId ? Boolean(emailPrefMap.get(inv.recipientUserId)) : true;
         const showCounterpartEmail = isIncoming ? Boolean(emailPrefMap.get(senderId)) : recipientAllowsEmail;
+        const generatedInvite =
+          !isIncoming && inv.inviteToken && inv.status === 'Pending'
+            ? buildInviteUrl(req, inv.inviteToken)
+            : null;
         return {
           ...inv,
           direction: isIncoming ? ('incoming' as const) : ('outgoing' as const),
@@ -1836,7 +1912,8 @@ router.get('/collaborations', async (req: AuthRequest, res) => {
           counterpartInstitution: isIncoming ? (senderProf?.institution || inv.counterpartInstitution) : inv.counterpartInstitution,
           counterpartEmail: showCounterpartEmail ? inv.counterpartEmail : '',
           inviteToken: !isIncoming && inv.inviteToken ? inv.inviteToken : null,
-          inviteUrl: !isIncoming && inv.inviteToken && inv.status === 'Pending' ? buildInviteUrl(req, inv.inviteToken) : null,
+          inviteUrl: generatedInvite ? generatedInvite.inviteUrl : null,
+          inviteUrlWarning: generatedInvite ? generatedInvite.inviteUrlWarning : null,
           expiresAt: inv.expiresAt ? inv.expiresAt.toISOString() : null,
         };
       });
@@ -2283,10 +2360,12 @@ router.post('/collaborations/invitations', async (req: AuthRequest, res) => {
       );
     }
 
+    const generatedInvite = buildInviteUrl(req, inviteToken);
     res.status(201).json({
       ...created,
       counterpartEmail: recipientAllowsEmail ? created.counterpartEmail : '',
-      inviteUrl: buildInviteUrl(req, inviteToken),
+      inviteUrl: generatedInvite.inviteUrl,
+      inviteUrlWarning: generatedInvite.inviteUrlWarning,
       expiresAt: expiresAt.toISOString(),
     });
   } catch (error) {
@@ -2916,13 +2995,23 @@ router.get('/feedback', async (req: AuthRequest, res) => {
     const sMap = new Map(subs.map((s) => [s.id, s]));
     const pMap = new Map(papers.map((p) => [p.id, p]));
     res.json(
-      fbRows.map((fb) => ({
-        ...fb,
-        submissionCode: sMap.get(fb.submissionId)?.submissionCode ?? '',
-        submissionStatus: sMap.get(fb.submissionId)?.status ?? '',
-        paperTitle: pMap.get(fb.paperId)?.title ?? 'Manuscript',
-        paperVersion: pMap.get(fb.paperId)?.currentVersion ?? 1,
-      }))
+      fbRows.map(({ confidentialAdminRemarks: _hidden, sectionCommentsJson, ...fb }) => {
+        let sectionComments: unknown[] = [];
+        try {
+          const parsed = JSON.parse(sectionCommentsJson || '[]');
+          if (Array.isArray(parsed)) sectionComments = parsed;
+        } catch {
+          sectionComments = [];
+        }
+        return {
+          ...fb,
+          sectionComments,
+          submissionCode: sMap.get(fb.submissionId)?.submissionCode ?? '',
+          submissionStatus: sMap.get(fb.submissionId)?.status ?? '',
+          paperTitle: pMap.get(fb.paperId)?.title ?? 'Manuscript',
+          paperVersion: pMap.get(fb.paperId)?.currentVersion ?? 1,
+        };
+      })
     );
   } catch (error) {
     handleDbError(res, 'Feedback fetch failed', error);
@@ -3556,4 +3645,7 @@ router.put('/settings', async (req: AuthRequest, res) => {
   }
 });
 
+router.use(phase26Router);
+
 export default router;
+

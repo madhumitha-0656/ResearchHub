@@ -61,9 +61,13 @@ export type NavRoute =
   | 'publications'
   | 'datasets'
   | 'discovery'
+  | 'library'
+  | 'inquiries'
   | 'submissions'
   | 'feedback'
+  | 'reviewer'
   | 'mentors'
+  | 'admin'
   | 'notifications'
   | 'analytics'
   | 'profile'
@@ -175,6 +179,7 @@ export interface CollaborationInvitation {
   projectId?: number | null;
   inviteToken?: string | null;
   inviteUrl?: string | null;
+  inviteUrlWarning?: string | null;
   expiresAt?: string | null;
   senderName?: string;
   senderInstitution?: string;
@@ -342,6 +347,15 @@ export interface ReviewerFeedbackItem {
   reviewStatus: string;
   comments: string;
   requestedChanges: string;
+  suggestions?: string;
+  recommendation?: string;
+  sectionComments?: Array<{
+    section: string;
+    comment: string;
+    type: string;
+    response?: string;
+    respondedAt?: string;
+  }>;
   revisionDeadline: string;
   researcherResponse: string;
   respondedAt: string;
@@ -530,4 +544,124 @@ export interface DatasetDiscoveryResponse {
   items: ExternalDatasetResult[];
   sources: DiscoverySourceStatus[];
 }
+
+export interface ExternalResearchPaper {
+  id: string;
+  source: 'openalex' | 'crossref' | 'openaire' | 'europepmc' | 'arxiv' | 'zenodo';
+  sourceLabel: string;
+  title: string;
+  authors: string[];
+  abstract: string;
+  publicationDate: string;
+  year: number | null;
+  venue: string;
+  doi: string;
+  workType: 'peer-reviewed' | 'preprint' | 'dataset' | 'other';
+  isOpenAccess: boolean;
+  accessLabel: string;
+  sourceUrl: string;
+  fullTextUrl: string;
+  domain: string;
+  keywords: string[];
+  externalContactUrl: string;
+}
+
+export interface SavedExternalPaper {
+  id: number;
+  externalId: string;
+  source: string;
+  sourceLabel: string;
+  title: string;
+  authorsText: string;
+  abstract: string;
+  publicationDate: string;
+  year: number | null;
+  venue: string;
+  doi: string;
+  workType: string;
+  isOpenAccess: boolean;
+  accessLabel: string;
+  sourceUrl: string;
+  fullTextUrl: string;
+  domain: string;
+  keywordsText: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface MentorApplication {
+  id: number;
+  userId: number;
+  fullName: string;
+  institution: string;
+  department: string;
+  designation: string;
+  academicQualifications: string;
+  researchDomains: string;
+  professionalEmail: string;
+  orcidId: string;
+  biography: string;
+  officeHours: string;
+  verificationStatus: string;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+}
+
+export interface VerifiedMentor {
+  applicationId: number;
+  userId: number;
+  fullName: string;
+  institution: string;
+  department: string;
+  designation: string;
+  researchDomains: string;
+  academicQualifications: string;
+  orcidId: string;
+  biography: string;
+  officeHours: string;
+  verificationStatus: string;
+  avatarUrl: string;
+}
+
+export interface MentorAssignmentItem {
+  id: number;
+  researcherUserId: number;
+  mentorUserId: number;
+  projectId: number | null;
+  projectTitle: string;
+  status: string;
+  requestMessage: string;
+  researcherName: string;
+  researcherInstitution: string;
+  mentorName: string;
+  mentorInstitution: string;
+  mentorDesignation: string;
+  mentorVerificationStatus: string;
+  mentorDomains: string;
+  mentorOfficeHours: string;
+  mentorAvatarUrl: string;
+  viewerRole: 'researcher' | 'mentor' | 'admin';
+  createdAt: string;
+}
+
+export interface ResearcherInquiryItem {
+  id: number;
+  direction: 'inbox' | 'sent';
+  senderUserId: number;
+  recipientUserId: number;
+  senderName: string;
+  senderInstitution: string;
+  recipientName: string;
+  recipientInstitution: string;
+  inquiryType: string;
+  subject: string;
+  body: string;
+  contextSource: string;
+  contextUrl: string;
+  status: 'Pending' | 'Accepted' | 'Declined';
+  unreadCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 

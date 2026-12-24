@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: researchhub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SQL_DB_NAME:-researchhub}
+      POSTGRES_USER: ${SQL_USER:-researchhub_app}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:-change_me_local_dev_password}
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - researchhub_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SQL_USER:-researchhub_app} -d ${SQL_DB_NAME:-researchhub}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  researchhub_pgdata:

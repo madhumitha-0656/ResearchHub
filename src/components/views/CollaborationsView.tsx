@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, Plus, Send, Check, X, Pencil, Trash2, User, Mail, Copy } from 'lucide-react';
+import { Search, Plus, Send, Check, X, Pencil, Trash2, User, Mail, Copy, MessageSquare } from 'lucide-react';
 import {
   RESEARCH_DOMAINS,
   type Collaboration,
@@ -48,6 +48,10 @@ export function CollaborationsView({
   const [inviteTarget, setInviteTarget] = useState<DirectoryResearcher | null>(null);
   const [profileTarget, setProfileTarget] = useState<PublicResearcherProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [askTarget, setAskTarget] = useState<{ userId: number; fullName: string; institution: string } | null>(null);
+  const [askType, setAskType] = useState<'Research Question' | 'Clarification' | 'Collaboration Proposal' | 'Method / Dataset Discussion'>('Research Question');
+  const [askSubject, setAskSubject] = useState('');
+  const [askBody, setAskBody] = useState('');
 
   // Email-based teammate invitation form (e.g., for teammates not yet registered)
   const [showEmailInvite, setShowEmailInvite] = useState(false);
@@ -60,6 +64,7 @@ export function CollaborationsView({
   const [emailInvRole, setEmailInvRole] = useState('Collaborator');
   const [emailInvMessage, setEmailInvMessage] = useState('');
   const [lastInviteUrl, setLastInviteUrl] = useState('');
+  const [lastInviteWarning, setLastInviteWarning] = useState('');
 
   // Create team form state
   const [teamName, setTeamName] = useState('');
@@ -302,6 +307,7 @@ export function CollaborationsView({
       setInvProject('');
       setInvMessage('');
       setLastInviteUrl(created.inviteUrl ?? '');
+      setLastInviteWarning(created.inviteUrlWarning ?? '');
       setTab('invitations');
       await onRefresh();
       notify('success', `Invitation sent to ${inviteTarget.fullName}.`);
@@ -348,6 +354,7 @@ export function CollaborationsView({
       setEmailInvInstitution('');
       setEmailInvMessage('');
       setLastInviteUrl(created.inviteUrl ?? '');
+      setLastInviteWarning(created.inviteUrlWarning ?? '');
       await onRefresh();
       notify('success', 'Invitation created. Share the invitation link below with your teammate.');
     } catch (err) {
@@ -385,6 +392,31 @@ export function CollaborationsView({
       notify('success', 'Outgoing invitation withdrawn.');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Unable to withdraw invitation.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!askTarget) return;
+    setBusy(true);
+    try {
+      await apiRequest('/api/inquiries', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipientUserId: askTarget.userId,
+          inquiryType: askType,
+          subject: askSubject.trim(),
+          body: askBody.trim(),
+        }),
+      });
+      setAskTarget(null);
+      setAskSubject('');
+      setAskBody('');
+      notify('success', `Inquiry sent to ${askTarget.fullName}. Check the Inquiries view for replies.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Unable to send inquiry.');
     } finally {
       setBusy(false);
     }
@@ -813,7 +845,7 @@ export function CollaborationsView({
                   </div>
                   <div className="pt-3 border-t border-[#E7E9ED] flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[12px] text-[#4B8B83] font-medium">{person.domain}</span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => void openResearcherProfile(person)}
@@ -821,6 +853,22 @@ export function CollaborationsView({
                       >
                         <User className="w-3.5 h-3.5" />
                         <span>View Profile</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAskTarget({
+                            userId: person.userId ?? person.id,
+                            fullName: person.fullName,
+                            institution: person.institution,
+                          });
+                          setAskSubject('');
+                          setAskBody('');
+                        }}
+                        className={secondaryBtnClass}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Ask</span>
                       </button>
                       <button
                         type="button"
@@ -980,6 +1028,9 @@ export function CollaborationsView({
                 <p className="text-[11.5px] text-[#5B6472] mt-0.5">
                   Outbound email delivery is not configured yet — send this link directly to your teammate.
                 </p>
+                {lastInviteWarning ? (
+                  <p className="text-[11.5px] text-[#8A5A1A] mt-1">{lastInviteWarning}</p>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -1021,6 +1072,9 @@ export function CollaborationsView({
                       {inv.counterpartInstitution ? ` (${inv.counterpartInstitution})` : ''} · Role: {inv.proposedRole}
                     </p>
                     {inv.message ? <p className="text-[13px] text-[#5B6472] pt-1 leading-relaxed">{inv.message}</p> : null}
+                    {inv.direction === 'outgoing' && inv.status === 'Pending' && inv.inviteUrlWarning ? (
+                      <p className="text-[11.5px] text-[#8A5A1A] pt-0.5">{inv.inviteUrlWarning}</p>
+                    ) : null}
                   </div>
 
                   {inv.direction === 'incoming' && inv.status === 'Pending' ? (
@@ -1192,9 +1246,27 @@ export function CollaborationsView({
                     </ul>
                   </div>
                 ) : null}
-                <div className="pt-3 border-t border-[#E7E9ED] flex items-center justify-end gap-2">
+                <div className="pt-3 border-t border-[#E7E9ED] flex flex-wrap items-center justify-end gap-2">
                   <button type="button" onClick={() => setProfileTarget(null)} className={secondaryBtnClass}>
                     Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = profileTarget;
+                      setProfileTarget(null);
+                      setAskTarget({
+                        userId: target.userId ?? target.id,
+                        fullName: target.fullName,
+                        institution: target.institution,
+                      });
+                      setAskSubject('');
+                      setAskBody('');
+                    }}
+                    className={secondaryBtnClass}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Ask Researcher</span>
                   </button>
                   <button
                     type="button"
@@ -1236,6 +1308,74 @@ export function CollaborationsView({
         onCancel={() => setWithdrawInvTarget(null)}
         onConfirm={() => void handleWithdrawInvitation()}
       />
+
+      {askTarget ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#202A36]/40"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSendInquiry}
+            className="w-full max-w-md bg-white border border-[#E7E9ED] rounded-md shadow-lg p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-[16px] font-semibold text-[#202A36]">Ask {askTarget.fullName}</h2>
+                <p className="text-[12.5px] text-[#5B6472]">{askTarget.institution || 'Registered researcher'}</p>
+              </div>
+              <button type="button" onClick={() => setAskTarget(null)} className="text-[#737B87] hover:text-[#202A36] cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className={labelClass}>Inquiry type *</label>
+              <select
+                value={askType}
+                onChange={(e) => setAskType(e.target.value as typeof askType)}
+                className={inputClass}
+              >
+                <option value="Research Question">Research Question</option>
+                <option value="Clarification">Clarification</option>
+                <option value="Collaboration Proposal">Collaboration Proposal</option>
+                <option value="Method / Dataset Discussion">Method / Dataset Discussion</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Subject *</label>
+              <input
+                required
+                minLength={3}
+                value={askSubject}
+                onChange={(e) => setAskSubject(e.target.value)}
+                placeholder="Brief subject line"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Message *</label>
+              <textarea
+                required
+                minLength={10}
+                rows={4}
+                value={askBody}
+                onChange={(e) => setAskBody(e.target.value)}
+                placeholder="Write a concise academic question or collaboration proposal..."
+                className={inputClass}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAskTarget(null)} className={secondaryBtnClass}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className={primaryBtnClass}>
+                <Send className="w-3.5 h-3.5" />
+                <span>Send Inquiry</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }
